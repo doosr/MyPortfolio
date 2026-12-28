@@ -282,6 +282,8 @@ addEventListener('pointermove', e => {
 let queued = false;
 function onScroll() {
   queued = false;
+  /* Un défilement très rapide peut sauter des blocs : on les montre quand même */
+  document.querySelectorAll('.rv:not(.in)').forEach(e => { if (e.getBoundingClientRect().bottom < 0) e.classList.add('in'); });
   const max = root.scrollHeight - innerHeight;
   $('progress').style.transform = `scaleX(${max > 0 ? scrollY / max : 0})`;
   for (const id of ['exp', 'edu']) { const r = $(id).getBoundingClientRect(); $(id).style.setProperty('--p', calm.matches ? 1 : Math.max(0, Math.min(1, (innerHeight * .72 - r.top) / r.height))); }
@@ -306,15 +308,31 @@ let drag = null, base = 0, ready = false;
 /* Grand écran ou écran très dense : images de 2000 px, sinon 1100 px */
 const dir = $('carView').clientWidth * devicePixelRatio > 1150 ? 'voiture/hd/' : 'voiture/';
 $('car').src = `assets/img/${dir}00.webp`;
-function show(i) { const n = ((Math.round(i) % FRAMES) + FRAMES) % FRAMES; $('turn').value = n; if (frames[n] && frames[n].complete && !$('car').src.endsWith(frames[n].name)) $('car').src = frames[n].src; }
-addEventListener('load', () => {
-  let left = FRAMES;
-  for (let i = 0; i < FRAMES; i++) {
-    const f = frames[i] = new Image(); f.name = `${dir}${String(i).padStart(2, '0')}.webp`;
-    f.onload = f.onerror = () => { if (--left) return; ready = true; if (scrollY < 40 && !drag && !calm.matches && !base) tween(1900, x => { if (!drag && !base && scrollY < 40) show(12 + 12 * x); }); };
-    f.src = 'assets/img/' + f.name;
+const loaded = i => { const f = frames[(i + FRAMES) % FRAMES]; return f && f.complete && f.naturalWidth ? f : null; };
+/* Affiche la vue demandée ou, si elle n'est pas encore chargée, la plus proche */
+function show(i) {
+  const n = ((Math.round(i) % FRAMES) + FRAMES) % FRAMES;
+  $('turn').value = n;
+  for (let d = 0; d <= FRAMES / 2; d++) {
+    const f = loaded(n + d) || loaded(n - d);
+    if (f) { if (!$('car').src.endsWith(f.name)) $('car').src = f.src; return; }
   }
-});
+}
+/* Chargement du plus grossier au plus fin : un quart de tour, puis un huitième, puis tout */
+(() => {
+  const rank = i => (i % 6 === 0 ? 0 : i % 3 === 0 ? 1 : 2);
+  const order = [...Array(FRAMES).keys()].sort((a, b) => rank(a) - rank(b) || a - b);
+  let done = 0, next = 0;
+  const intro = () => { if (scrollY < 40 && !drag && !calm.matches && !base) tween(1900, x => { if (!drag && !base && scrollY < 40) show(12 + 12 * x); }); };
+  const load = () => {
+    if (next >= FRAMES) return;
+    const i = order[next++], f = frames[i] = new Image();
+    f.name = `${dir}${String(i).padStart(2, '0')}.webp`;
+    f.onload = f.onerror = () => { done++; if (done === 4) ready = true; if (done === FRAMES) intro(); load(); };
+    f.src = 'assets/img/' + f.name;
+  };
+  for (let k = 0; k < 6; k++) load();
+})();
 $('turn').addEventListener('input', e => { base = +e.target.value - scrollY / 45; show(+e.target.value); });
 $('carView').addEventListener('pointerdown', e => { drag = { x: e.clientX, i: +$('turn').value }; $('carView').setPointerCapture(e.pointerId); });
 $('carView').addEventListener('pointermove', e => { if (drag) show(drag.i + (e.clientX - drag.x) / 26); });
